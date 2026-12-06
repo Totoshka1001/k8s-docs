@@ -1,0 +1,48 @@
+---
+title: Учебник Kubernetes на Proxmox
+description: Пошаговый учебник по Kubernetes на основе реального проекта автоматизации для Proxmox и РЕД ОС.
+template: splash
+hero:
+  tagline: От первой виртуальной машины до работающего приложения — простым языком и на реальном проекте k8s-proxmox-iac.
+  actions:
+    - text: Начать обучение
+      link: /start/how-to-learn/
+      icon: right-arrow
+    - text: Посмотреть архитектуру
+      link: /start/architecture/
+      icon: document
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+
+## Не просто команды, а понимание
+
+Здесь не предполагается опыт работы с Kubernetes, Linux или сетями. Сначала разберём необходимые понятия, затем каждое решение проекта, а в конце запустим и проверим собственное приложение.
+
+<CardGrid stagger>
+	<Card title="С самых основ" icon="open-book">
+		Виртуальные машины, SSH, IP-адреса, контейнеры и YAML. Термины объясняются при первом использовании.
+	</Card>
+	<Card title="На реальном коде" icon="document">
+		Все главы связаны с Terraform, Ansible-ролями и переменными репозитория k8s-proxmox-iac.
+	</Card>
+	<Card title="Почему именно так" icon="information">
+		Разбираем альтернативы, преимущества и цену выбора kubeadm, Cilium, Envoy Gateway и NFS.
+	</Card>
+	<Card title="С практикой" icon="rocket">
+		Развёртывание, проверка кластера, публикация приложения, хранилище, масштабирование и диагностика.
+	</Card>
+</CardGrid>
+
+## Маршрут обучения
+
+1. Поймите [устройство стенда](/start/architecture/).
+2. Освойте [необходимый минимум](/basics/virtualization/) — без него Kubernetes кажется набором магических команд. Незнакомые термины ищите в [словаре](/reference/glossary/).
+3. Разберите [технологии проекта](/technologies/proxmox/) и причины их выбора.
+4. Перейдите к [подготовке инфраструктуры](/deployment/prepare/) и развёртыванию.
+5. Запустите [первое приложение](/practice/first-app/) и научитесь [находить неисправности](/operations/troubleshooting/).
+
+:::caution[Сначала учебный стенд]
+Команды `terraform apply` и `ansible-playbook` изменяют инфраструктуру. Не запускайте их на рабочих системах, пока не поняли план действий и не проверили свои переменные.
+:::

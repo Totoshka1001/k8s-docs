@@ -1,0 +1,16 @@
+{
+  "search.label": "Поиск",
+  "search.cancelLabel": "Отмена",
+  "themeSelect.accessibleLabel": "Выбрать тему",
+  "themeSelect.dark": "Тёмная",
+  "themeSelect.light": "Светлая",
+  "themeSelect.auto": "Авто",
+  "tableOfContents.onThisPage": "На этой странице",
+  "page.previousLink": "Назад",
+  "page.nextLink": "Далее",
+  "404.text": "Страница не найдена. Проверьте адрес или воспользуйтесь поиском.",
+  "aside.note": "Примечание",
+  "aside.tip": "Совет",
+  "aside.caution": "Внимание",
+  "aside.danger": "Опасно"
+}
