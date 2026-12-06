@@ -109,7 +109,7 @@ quay.io/cilium/cilium:v1.20.4
 
 ### План обновления 1.20.x → 1.21.x
 
-Ниже — порядок шагов. Pre-flight и CRD можно пропустить только если вы точно знаете, зачем: первый ловит проблемы до rolling-обновления, второй — единственный способ обновить CRD.
+Ниже — порядок шагов. Pre-flight можно пропустить только если вы точно знаете, зачем: он ловит проблемы до rolling-обновления.
 
 **Шаг 0. Поднять текущую ветку до последнего патча.** Меняете только патч, например `cilium_version: "1.20.5"`, запускаете `ansible-playbook site.yml --tags cilium` и проверяете кластер. Это отдельное обновление, не совмещайте его с переходом на 1.21.
 
@@ -173,17 +173,11 @@ kubectl -n kube-system logs deploy/cilium-pre-flight-check -c cnp-validator
 
 В логах будет имя конкретной политики и поле, которое не проходит схему, — например `spec.labels in body must be of type object`.
 
-**Шаг 4. Обновить CRD.** Helm не трогает CRD из каталога `crds/` чарта при `upgrade`, а роль применяет только пул и политику, но не сами CRD. Поэтому CRD берут из нового чарта и применяют руками — до обновления контроллера:
+:::note[CRD обновлять вручную не нужно]
+У чарта Cilium нет каталога `crds/` — `helm show crds` на него вернёт пустоту. CRD при старте новой версии применяют сам агент и оператор, поэтому официальный upgrade guide Cilium не содержит отдельного шага про CRD. Это отличие от Envoy Gateway, где CRD обновляют отдельной командой до контроллера.
+:::
 
-```bash
-helm show crds oci://quay.io/cilium/charts/cilium --version 1.21.0 \
-  > /tmp/cilium-crds.yaml
-kubectl apply --server-side -f /tmp/cilium-crds.yaml
-```
-
-`--server-side` нужен потому, что CRD большие и обычный `apply` упирается в лимит размера аннотации. Команда `helm show crds` есть в Helm 3.16 и новее; на более старом возьмите CRD из манифестов релиза Cilium.
-
-**Шаг 5. Обновить сам Cilium.** Одна строка в `ansible/group_vars/all.yml`:
+**Шаг 4. Обновить сам Cilium.** Одна строка в `ansible/group_vars/all.yml`:
 
 ```yaml
 cilium_version: "1.21.0"
@@ -195,7 +189,7 @@ ansible-playbook site.yml --tags cilium
 
 Роль выполнит `helm upgrade`, применит `CiliumLoadBalancerIPPool` и `CiliumL2AnnouncementPolicy`, дождётся `Running` у Pod'ов и `Ready` у всех нод. Агенты заменяются по одному узлу: Pod'ы на узле сохраняют сеть, но соединения, идущие через L7-прокси (политики L7, Gateway API), на время замены могут оборваться.
 
-**Шаг 6. Проверить результат.**
+**Шаг 5. Проверить результат.**
 
 ```bash
 helm list -n kube-system | grep cilium
@@ -207,7 +201,7 @@ kubectl get ciliumloadbalancerippool,ciliuml2announcementpolicy
 
 Что должно быть: в `helm list` новый `CHART` (`cilium-1.21.0`), все Pod'ы Cilium `Running`, операторы `2/2`, все ноды `Ready`, пул и политика на месте. Затем — прикладная проверка: поднять тестовый Pod и обратиться к сервису через LoadBalancer-адрес из `cilium_lb_ip_pool`. `Running` у Pod'ов не доказывает, что datapath работает.
 
-**Шаг 7. Удалить pre-flight.**
+**Шаг 6. Удалить pre-flight.**
 
 ```bash
 kubectl delete -f /tmp/cilium-preflight.yaml
@@ -300,15 +294,21 @@ ansible-playbook site.yml --tags gateway
 
 ### CRD обновляются отдельно
 
-Документация Envoy Gateway прямо предупреждает: Helm не обновляет CRD из каталога `crds/`, их нужно обновить вручную — **до** обновления самого контроллера. Иначе новый контроллер не найдёт нужные версии CRD и не сможет согласовать существующие ресурсы.
+Документация Envoy Gateway прямо предупреждает: CRD нужно обновить вручную — **до** обновления самого контроллера. Иначе новый контроллер не найдёт нужные версии CRD и не сможет согласовать существующие ресурсы.
+
+CRD живут в отдельном чарте `gateway-crds-helm`: в `gateway-helm` он подключён как зависимость, а `helm upgrade` CRD из зависимостей не обновляет. У самого `gateway-helm` каталога `crds/` нет, поэтому `helm show crds` на него вернёт пустоту — не используйте этот приём. Официальная команда обновляет оба набора CRD (Gateway API и Envoy Gateway) одним вызовом:
 
 ```bash
-helm show crds oci://docker.io/envoyproxy/gateway-helm --version 1.11.0 \
-  > /tmp/eg-crds.yaml
-kubectl apply --server-side -f /tmp/eg-crds.yaml
+helm template eg-crds oci://docker.io/envoyproxy/gateway-crds-helm \
+  --version 1.11.0 \
+  --set crds.gatewayAPI.enabled=true \
+  --set crds.envoyGateway.enabled=true \
+  | kubectl apply --force-conflicts --server-side -f -
 ```
 
-Отдельная тема — CRD самого Gateway API. Их ставит чарт Envoy Gateway, но при переходе на новую версию Gateway API release notes могут требовать сначала обновить CRD Gateway API (например, до v1.6), а затем Envoy Gateway. Тогда:
+`--force-conflicts` нужен, потому что поля CRD ранее принадлежали Helm, и server-side apply должен перехватить у него управление.
+
+CRD самого Gateway API входят в ту же команду (`crds.gatewayAPI.enabled=true`), отдельно обновлять их не нужно. Исключение — release notes, требующие Gateway API новее версии, вложенной в релиз Envoy Gateway (например, v1.6). Тогда сначала примените нужную версию из релиза Gateway API:
 
 ```bash
 kubectl apply --server-side -f \
@@ -418,7 +418,7 @@ kubectl get pvc -A
 - Где задаётся версия каждого дополнения?
 - Почему повторный запуск роли с той же версией ничего не меняет?
 - Зачем нужен pre-flight перед обновлением Cilium?
-- Почему CRD обновляют вручную, а не через `helm upgrade`?
+- Почему CRD Envoy Gateway обновляют вручную до контроллера, а у Cilium такого шага нет?
 - Почему kube-vip обновляют по одной control-plane?
 - Что произойдёт со StorageClass при изменении `nfs_server_ip`?
 - Какое дополнение обновляют до Kubernetes и почему?
@@ -429,7 +429,7 @@ kubectl get pvc -A
 - **Версии.** В `ansible/group_vars/all.yml`: `cilium_version`, `kube_vip_version`, `envoy_gateway_version`, `nfs_csi_chart_version`.
 - **Идемпотентность.** Роль вызывает `helm upgrade --install` с фиксированными значениями; при той же версии и тех же values изменений нет.
 - **Pre-flight.** Он заранее скачивает новый образ и проверяет политики, чтобы во время rolling-обновления не было `ErrImagePull` и невалидных NetworkPolicy.
-- **CRD.** Helm не обновляет каталог `crds/` при `upgrade`; CRD применяют отдельно, до обновления контроллера.
+- **CRD.** `helm upgrade` не обновляет CRD: у Envoy Gateway они живут в отдельном чарте-зависимости и применяются вручную до контроллера. У Cilium каталога `crds/` в чарте нет — CRD при старте новой версии обновляют сам агент и оператор.
 - **kube-vip.** Он держит VIP: пересоздание Pod'а перемещает адрес, поэтому ноды обновляют последовательно, сохраняя кворум и доступ к API.
 - **StorageClass.** Роль удалит и создаст его заново, так как `parameters` неизменяемы; существующие PV продолжат работать, новые PVC до пересоздания будут `Pending`.
 - **Cilium.** Сейчас 1.20 протестирован с 1.33–1.36, а с 1.37 — только 1.21. Поэтому сначала Cilium 1.21 на Kubernetes 1.36, потом Kubernetes 1.37.
