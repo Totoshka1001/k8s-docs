@@ -1,8 +1,16 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import starlight from '@astrojs/starlight';
+import { rehypeBaseLinks } from './src/plugins/rehype-base-links.mjs';
+
+const base = '/k8s-docs';
 
 export default defineConfig({
+	site: 'https://totoshka1001.github.io',
+	base,
+	markdown: {
+		rehypePlugins: [[rehypeBaseLinks, base]],
+	},
 	integrations: [
 		starlight({
 			title: 'Kubernetes с нуля',
