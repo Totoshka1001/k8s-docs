@@ -373,7 +373,7 @@ kubectl get storageclass nfs-csi
 
 ```text
 NAME                   PROVISIONER            RECLAIMPOLICY   VOLUMEBINDINGMODE
-nfs-csi (default)      nfs.csi.k8s.io         Delete          Immediate
+nfs-csi (default)      nfs.csi.k8s.io         Retain          Immediate
 ```
 
 Проверьте, что драйвер действительно работает, а не просто запущен — создайте тестовую заявку:
@@ -395,7 +395,7 @@ EOF
 kubectl get pvc csi-upgrade-check
 ```
 
-`STATUS` должен стать `Bound`. После проверки удалите PVC — вместе с ним удалится и каталог на NFS, потому что у класса `RECLAIMPOLICY: Delete`.
+`STATUS` должен стать `Bound`. После проверки удалите PVC. Класс использует `Retain`, поэтому PV в состоянии `Released` и каталог на NFS останутся — уберите их вручную, если тестовые данные не нужны.
 
 :::caution[Частая ошибка]
 Обновлять NFS CSI, не проверив свободное место и доступность NFS-сервера. Драйвер установится и будет `Running`, но новые тома останутся `Pending`, и причина будет не в версии чарта, а в сети или экспорте.

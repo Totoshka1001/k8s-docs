@@ -60,6 +60,16 @@ kubectl get --raw /metrics | grep apiserver_requested_deprecated_apis
 
 Второй запрос показывает, обращался ли кто-то к устаревшим API. Если метрика не пуста — сначала исправьте манифесты, потом обновляйтесь.
 
+### cgroup v2
+
+С Kubernetes 1.37 kubelet по умолчанию отказывается запускаться на cgroup v1 (`FailCgroupV1: true`). РЕД ОС 8 основана на RHEL 8, где по умолчанию используется cgroup v1, — проверьте каждую ноду:
+
+```bash
+stat -fc %T /sys/fs/cgroup
+```
+
+`cgroup2fs` — всё в порядке. `tmpfs` — нода на cgroup v1: сначала переведите её на cgroup v2 (параметр ядра `systemd.unified_cgroup_hierarchy=1`), убедитесь, что текущий kubelet работает, и только потом обновляйтесь.
+
 ### Резервные копии
 
 - snapshot etcd (команда — в главе про patch-обновление);
@@ -95,10 +105,10 @@ k8s_version: "1.37.1"
 ### Обновите пакеты
 
 ```bash
-sudo dnf install 'kubernetes1.37' 'kubernetes1.37-kubeadm' 'cri-tools1.37'
+sudo dnf install --allowerasing 'kubernetes1.37' 'kubernetes1.37-kubeadm' 'cri-tools1.37'
 ```
 
-Прочитайте транзакцию перед подтверждением: dnf покажет, что будет установлено, заменено или удалено. Если он предлагает удалить пакеты 1.36 — это ожидаемо, оба набора предоставляют одни и те же бинарники, но убедитесь, что удаляются именно они, а не containerd.
+Прочитайте транзакцию перед подтверждением: dnf покажет, что будет установлено, заменено или удалено. `--allowerasing` нужен, потому что пакеты нового минора заменяют пакеты старого, — так же делает [официальная инструкция РЕД ОС по обновлению](https://redos.red-soft.ru/base/redos-8_0/8_0-administation/8_0-containers/8_0-kubernetes/8_0-update-kubernetes/8_0-update-kubernetes-with-containerd/8_0-update-kubernetes-with-containerd-minore-version/). Если dnf предлагает удалить пакеты 1.36 — это ожидаемо, оба набора предоставляют одни и те же бинарники, но убедитесь, что удаляются именно они, а не containerd.
 
 Проверьте, что новый `kubeadm` действительно используется:
 
@@ -157,6 +167,14 @@ sudo kubeadm upgrade apply v1.37.1 --yes \
 
 `--skip-phases=addon/kube-proxy` по-прежнему обязателен: kube-proxy в кластере нет, его роль выполняет Cilium.
 
+### Выведите ноду из работы
+
+При минорном обновлении kubelet ноду обязательно дренируют — включая control-plane: там работают CoreDNS и другие поды:
+
+```bash
+kubectl drain <НОДА> --ignore-daemonsets --delete-emptydir-data
+```
+
 ### Перезапустите kubelet
 
 Пакеты обновились, но работающий kubelet продолжает использовать старый бинарник:
@@ -166,9 +184,10 @@ sudo systemctl daemon-reload
 sudo systemctl restart kubelet
 ```
 
-### Проверьте
+### Верните ноду и проверьте
 
 ```bash
+kubectl uncordon <НОДА>
 kubectl get nodes
 kubectl -n kube-system get pods
 kubectl -n kube-system get ds
@@ -181,10 +200,19 @@ kubectl -n kube-system get ds
 По одной ноде, каждый раз с проверкой кластера между шагами:
 
 ```bash
-sudo dnf install 'kubernetes1.37' 'kubernetes1.37-kubeadm' 'cri-tools1.37'
+# на ноде:
+sudo dnf install --allowerasing 'kubernetes1.37' 'kubernetes1.37-kubeadm' 'cri-tools1.37'
 sudo kubeadm upgrade node --skip-phases=addon/kube-proxy
+
+# с машины с kubectl — drain обязателен и для control-plane:
+kubectl drain <НОДА> --ignore-daemonsets --delete-emptydir-data
+
+# снова на ноде:
 sudo systemctl daemon-reload
 sudo systemctl restart kubelet
+
+# с машины с kubectl:
+kubectl uncordon <НОДА>
 ```
 
 `--skip-phases=addon/kube-proxy` обязателен и здесь: обновление аддонов kubeadm откладывает до конца обновления control-plane, поэтому на последней из них `kubeadm upgrade node` попытается установить и kube-proxy. На worker'ах флаг не нужен — аддоны обновляются только на control-plane.
@@ -204,7 +232,7 @@ kubectl drain <NODE> --ignore-daemonsets --delete-emptydir-data
 На самой ноде:
 
 ```bash
-sudo dnf install 'kubernetes1.37' 'kubernetes1.37-kubeadm' 'cri-tools1.37'
+sudo dnf install --allowerasing 'kubernetes1.37' 'kubernetes1.37-kubeadm' 'cri-tools1.37'
 sudo kubeadm upgrade node
 sudo systemctl daemon-reload
 sudo systemctl restart kubelet
@@ -294,6 +322,7 @@ k8s_version: "1.37.1"
 - Чем `k8s_minor_version` отличается от `k8s_version`?
 - Почему пакеты нельзя обновить через `ansible-playbook site.yml --tags bootstrap`?
 - Зачем после `kubeadm upgrade node` перезапускают kubelet?
+- Почему при минорном обновлении drain обязателен и для control-plane?
 - Что делать, если в репозитории нет пакетов нужного минора?
 - Почему откат минорного обновления — это восстановление, а не downgrade?
 
@@ -304,6 +333,7 @@ k8s_version: "1.37.1"
 - **Две переменные.** `k8s_minor_version` задаёт имена пакетов (`kubernetes1.37`), `k8s_version` — полную версию для `kubeadm` и `kubelet`.
 - **Bootstrap.** Роль ставит пакеты на все ноды сразу, а минорное обновление требует по одной ноде и последовательного обновления control-plane.
 - **Kubelet.** Пакет заменяет бинарник, но работающий процесс продолжает использовать старую версию до перезапуска.
+- **Drain.** Это требование официальной процедуры для минорного обновления kubelet: на control-plane работают CoreDNS и другие поды, и их переносят штатно, до перезапуска.
 - **Нет пакетов.** Обновление не начинают: переходят позже, когда набор появится в репозитории, либо меняют план, а не источник пакетов.
 - **Откат.** Формат данных etcd и API меняются; вернуть старые пакеты недостаточно, поэтому заранее готовят snapshot и проверенный план восстановления.
 </details>

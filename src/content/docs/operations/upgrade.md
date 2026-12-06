@@ -64,6 +64,10 @@ sudo dnf --disableexcludes=main update 'kubernetes1.36*'
 sudo dnf --disableexcludes=main update 'kubernetes1.36*'
 ```
 
+:::note[Порядок пакетов]
+Официальная процедура kubeadm на первой ноде обновляет сначала только kubeadm, а kubelet и kubectl — после `kubeadm upgrade apply`. Одна транзакция здесь допустима: работающий kubelet использует старый бинарник до перезапуска. Главное — не перезапускайте kubelet, пока не завершится `kubeadm upgrade apply`.
+:::
+
 ### Посмотрите план
 
 ```bash
